@@ -12,7 +12,10 @@ class TestControl : BroadcastReceiver() {
             "short_test" -> Store.change { state, _ -> LimitPolicy.setShortTest(state, true) }
             "long_limit" -> Store.change { state, _ -> LimitPolicy.setShortTest(state, false) }
             "reset" -> Store.resetDuringSetup()
-            "use" -> Store.addWatched(Target.TIKTOK, intent.getStringExtra("ms")?.toLong() ?: 0)
+            "use" -> {
+                Store.addWatched(Target.TIKTOK, intent.getStringExtra("ms")?.toLong() ?: 0)
+                Store.flush()
+            }
             "finish" -> Store.finishSetup()
             "record" -> ScreenRecorder.start(context)
         }

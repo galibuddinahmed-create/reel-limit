@@ -28,8 +28,22 @@ def adb(*args, check=True, binary=False):
     return done.stdout if binary else done.stdout.decode("utf-8", "replace")
 
 
-def log():
+step = 0
+
+
+def full_log():
     return adb("logcat", "-d", "-v", "brief", "-s", "ReelLimit:V", "FakeSocial:V", "AndroidRuntime:E", check=False)
+
+
+def log():
+    """What happened since the current step started."""
+    return full_log().rsplit(f"step-marker-{step}-", 1)[-1]
+
+
+def new_step():
+    global step
+    step += 1
+    adb("shell", "log", "-t", "FakeSocial", f"step-marker-{step}-")
 
 
 def check(name, ok, detail=""):
@@ -63,7 +77,7 @@ def used():
 
 
 def show(pkg, screen):
-    adb("logcat", "-c", check=False)
+    new_step()
     adb("shell", "am", "start", "-n", f"{pkg}/com.fake.social.FakeActivity", "--es", "screen", screen)
 
 
@@ -261,6 +275,12 @@ def main():
         time.sleep(3)
         check(f"cover is steady in {name}", window_shown(COVER))
         screenshot(f"cover-{name}")
+        width, height = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+        new_step()
+        adb("shell", "input", "tap", str(int(width * 0.9)), str(int(height * 0.923)))
+        time.sleep(1.5)
+        tab = "profile" if name == "TikTok" else "feed"
+        check(f"{name}'s buttons work under the cover", f"pressed={tab}" in log())
         show(pkg, "chat")
         check(f"cover leaves a {name} chat", window_becomes(COVER, False, 5))
         show(pkg, "stuck")
@@ -269,7 +289,6 @@ def main():
         check(f"cover leaves with {name}", window_becomes(COVER, False, 4))
         show(pkg, "stuck")
         window_becomes(COVER, True, 10)
-        adb("shell", "am", "start", "-n", f"{APP}/.SettingsActivity", check=False)  # not exported
         adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
         check(f"cover never over another app ({name})", window_becomes(COVER, False, 4))
         show(pkg, "chat")
@@ -284,14 +303,20 @@ def main():
     state = control("finish")
     check("finishing setup starts a fresh 30 minutes", state["used"] == 0 and state["left"] == 30 * 60_000, str(state))
     control("use", ms=700_000)
-    adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
+    # CLEAR_TOP, so the setup screen isn't left on top.
+    adb("shell", "am", "start", "-f", "0x14000000", "-n", f"{APP}/.MainActivity")
     time.sleep(4)
     screenshot("main")
     adb("shell", "cmd", "uimode", "night", "yes")
     time.sleep(4)
     screenshot("main-dark")
     adb("shell", "cmd", "uimode", "night", "no")
-    time.sleep(6)
+    time.sleep(2)
+    adb("shell", "am", "start", "-n", f"{APP}/.SettingsActivity")
+    time.sleep(3)
+    screenshot("settings")
+    # Really watched time, so it's saved the way it is on a phone.
+    counts("counting before the restart", IG, "reels", True)
     before = used()
 
     adb("reboot")
@@ -299,10 +324,11 @@ def main():
     wait_booted()
     adb("shell", "am", "start", "-W", "-n", f"{IG}/com.fake.social.FakeActivity", "--es", "screen", "feed")
     check("blocker is back after a restart", wait_connected())
-    check("time used survives a restart", abs(used() - before) < 6000)
+    after = used()
+    check("time used survives a restart", abs(after - before) < 2000, f"({before} -> {after})")
     counts("still counting after a restart", IG, "reels", True)
 
-    crashes = log()
+    crashes = full_log()
     check("no crash", "FATAL EXCEPTION" not in crashes or APP not in crashes)
 
 

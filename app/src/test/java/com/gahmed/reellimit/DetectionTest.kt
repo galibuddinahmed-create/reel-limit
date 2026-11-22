@@ -173,6 +173,7 @@ class TikTokRulesTest {
         val r = TikTokRules.read(s)
         assertEquals(Surface.SHORT_VIDEO, r.surface)
         assertEquals(Label.INBOX, s.nodes[r.exit!!].label)
+        assertEquals(1860, r.tabBarTop) // the button's top, not its label's
     }
 
     @Test fun `For You is video even if the player's name changes`() =

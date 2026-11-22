@@ -66,7 +66,7 @@ object TikTokRules {
         val tabBar = tabs.isNotEmpty()
         val selected = tabs.firstOrNull { isSelected(s, it.index) }?.label
         val exit = tabs.firstOrNull { it.label == Label.INBOX }?.index
-        val tabBarTop = tabs.minOfOrNull { s.nodes[it.index].top }
+        val tabBarTop = tabs.minOfOrNull { buttonTop(s, it.index) }
 
         val player = shown.lastOrNull {
             val n = s.nodes[it]
@@ -122,6 +122,20 @@ object TikTokRules {
         if (buttons.maxOf { s.nodes[it].top } - buttons.minOf { s.nodes[it].top } > s.height * 0.02) return emptyList()
         if (buttons.none { isSelected(s, it) }) return emptyList()
         return listOf(Tab(buttons[0], Label.HOME), Tab(buttons[3], Label.INBOX), Tab(buttons[4], Label.PROFILE))
+    }
+
+    /** The wording is only part of the button: go up to the top of the button around it. */
+    private fun buttonTop(s: Screen, index: Int): Int {
+        var top = s.nodes[index].top
+        var parent = s.nodes[index].parent
+        repeat(2) {
+            if (parent < 0) return top
+            val n = s.nodes[parent]
+            if (n.width > s.width * 0.3 || n.centerY < s.height * BOTTOM_AREA) return top
+            top = minOf(top, n.top)
+            parent = n.parent
+        }
+        return top
     }
 
     /** The selected flag can sit on the button, on its icon, or on the cell around it. */

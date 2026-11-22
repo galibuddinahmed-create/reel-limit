@@ -38,6 +38,9 @@ class Seen(
  * While Instagram or TikTok is on screen, looks every half second: works out the kind of screen,
  * runs the timer and, when the time is used up, has [Enforcer] move the user to messages.
  *
+ * The rest of the time the screen is on, it checks every two seconds which app is in front: an app
+ * that has just started doesn't always send events, so waiting for them would let videos through.
+ *
  * Everything here runs on one background thread. Of any other app's window only the package name
  * is read, to know when Instagram or TikTok is no longer in front.
  */
@@ -97,7 +100,7 @@ class Engine(private val service: AccessibilityService) {
             val sinceScan = SystemClock.elapsedRealtime() - lastScan
             val soon = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                 type == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-            if (tracking || target != null) scanIn(if (soon) 50 else (MIN_GAP_MS - sinceScan).coerceAtLeast(0))
+            if (target != null || tracking) scanIn(if (soon) 50 else (MIN_GAP_MS - sinceScan).coerceAtLeast(0))
         }
     }
 
@@ -134,7 +137,7 @@ class Engine(private val service: AccessibilityService) {
             Log.w(TAG, "scan failed", e)
             overlays.show(null, null)
             counting = null
-            if (tracking) scanIn(TICK_MS)
+            scanIn(if (tracking) TICK_MS else IDLE_TICK_MS)
         }
     }
 
@@ -143,12 +146,16 @@ class Engine(private val service: AccessibilityService) {
         lastScan = now
 
         val before = Store.status()
-        counting?.let { Store.addWatched(it, (now - countedAt).coerceIn(0, MAX_STEP_MS)) }
+        val wasCounting = counting
         counting = null
+        wasCounting?.let { Store.addWatched(it, (now - countedAt).coerceIn(0, MAX_STEP_MS)) }
 
-        if (!power.isInteractive || keyguard.isKeyguardLocked) {
-            idle()
+        val screenOn = power.isInteractive
+        if (!screenOn || keyguard.isKeyguardLocked) {
+            stopWatching(wasCounting != null)
             tracking = false
+            // With the screen off, SCREEN_ON starts it again.
+            if (screenOn) scanIn(IDLE_TICK_MS)
             return
         }
 
@@ -157,10 +164,10 @@ class Engine(private val service: AccessibilityService) {
         val status = Store.status()
 
         if (seen.isEmpty()) {
-            idle()
-            // A window is briefly unreadable while it changes, so look a little longer before stopping.
-            tracking = ++emptyScans < EMPTY_SCANS_BEFORE_STOP
-            if (tracking) scanIn(TICK_MS)
+            stopWatching(wasCounting != null)
+            // A window is briefly unreadable while it changes, so keep looking quickly for a moment.
+            if (tracking && ++emptyScans >= EMPTY_SCANS_BEFORE_IDLE) tracking = false
+            scanIn(if (tracking) TICK_MS else IDLE_TICK_MS)
             return
         }
         tracking = true
@@ -197,6 +204,7 @@ class Engine(private val service: AccessibilityService) {
         }
 
         overlays.show(countdown, cover)
+        if (wasCounting != null && counting == null) Store.flush()
         if (counting != null && !status.paused) warn(before.remainingMs, status.remainingMs)
 
         val minutes = Times.minutesLeft(status.remainingMs)
@@ -216,9 +224,14 @@ class Engine(private val service: AccessibilityService) {
         }
     }
 
-    private fun idle() {
+    private fun stopWatching(wasCounting: Boolean) {
         overlays.show(null, null)
-        Store.flush()
+        if (wasCounting) Store.flush()
+        val minutes = Times.minutesLeft(Store.status().remainingMs)
+        if (minutes != notifiedMinutes) {
+            notifiedMinutes = minutes
+            WatchService.refresh(service)
+        }
     }
 
     /**
@@ -336,7 +349,8 @@ class Engine(private val service: AccessibilityService) {
         const val TICK_MS = 500L
         const val MIN_GAP_MS = 350L
         const val MAX_STEP_MS = 3_000L
-        const val EMPTY_SCANS_BEFORE_STOP = 4
+        const val EMPTY_SCANS_BEFORE_IDLE = 4
+        const val IDLE_TICK_MS = 2_000L
         const val FORGET_AFTER_MS = 30_000L
         const val VERSION_CACHE_MS = 30_000L
         val WARN_AT_MINUTES = listOf(5, 1)
