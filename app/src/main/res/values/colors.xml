@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#3B3F99</color>
+    <color name="accent">#3B3F99</color>
+    <color name="problem">#C62828</color>
+    <color name="background">#FCFCFB</color>
+    <color name="ink">#0B0B0B</color>
+    <color name="ink_secondary">#52514E</color>
+    <color name="axis">#C3C2B7</color>
+    <color name="series_instagram">#2A78D6</color>
+    <color name="series_tiktok">#EB6834</color>
+    <color name="meter_fill">#2A78D6</color>
+    <color name="meter_track">#CDE2FB</color>
+    <color name="meter_low">#C62828</color>
+</resources>

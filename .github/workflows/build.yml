@@ -1,0 +1,180 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Install Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.6.1'
+
+      - name: Prepare signing key
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=""
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::warning::Signing secrets missing:$missing. The code will be checked, but no APK will be produced."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          else
+            printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run tests and build the APK
+        env:
+          SIGNING_STORE_FILE: ${{ steps.signing.outputs.available == 'true' && format('{0}/release.p12', runner.temp) || '' }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Stop if the signing key is missing
+        if: steps.signing.outputs.available != 'true'
+        run: |
+          echo "::error::The app compiled, but no APK was made because the signing secrets are missing. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD under Settings > Secrets and variables > Actions, then re-run this workflow."
+          exit 1
+
+      - name: Check the signature and that the app has no internet permission
+        run: |
+          TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          APK=app/build/outputs/apk/release/app-release.apk
+          "$TOOLS/apksigner" verify --print-certs "$APK" | grep -i "SHA-256"
+          "$TOOLS/aapt2" dump permissions "$APK" | tee permissions.txt
+          if grep -qE "android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)" permissions.txt; then
+            echo "::error::The APK asks for network access. It must never have it."
+            exit 1
+          fi
+          if "$TOOLS/aapt2" dump xmltree "$APK" --file AndroidManifest.xml | grep -q TestControl; then
+            echo "::error::The test-only control is in the release APK."
+            exit 1
+          fi
+          mkdir -p out
+          cp "$APK" out/Reel-Limit.apk
+
+      - name: Keep the APK for publishing
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: out/Reel-Limit.apk
+          retention-days: 30
+
+  # The real blocker on an emulator, against stand-in Instagram and TikTok apps. No secrets here.
+  emulator-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # 30 = before Android 13 (a different way of refreshing screens), 36 = a current Android.
+        api: [30, 36]
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Install Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.6.1'
+
+      - name: Build the test apps
+        run: gradle --no-daemon --stacktrace :app:assembleDebug :fakeapps:assembleInstagramDebug :fakeapps:assembleTiktokDebug
+
+      - name: Start an emulator
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          IMAGE="system-images;android-$API;google_apis;x86_64"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "emulator" "platform-tools" "$IMAGE" > /dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n test -k "$IMAGE" -d pixel_5
+          nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+
+      - name: Test the blocker
+        run: timeout 30m python3 e2e/run_e2e.py
+
+      - name: Emulator log, if it failed
+        if: failure()
+        run: tail -50 "$RUNNER_TEMP/emulator.log" || true
+
+      - name: Keep the screenshots and results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-api${{ matrix.api }}
+          path: e2e-out/
+          retention-days: 14
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: [build, emulator-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+
+    steps:
+      - name: Get the APK
+        uses: actions/download-artifact@v8
+        with:
+          name: apk
+          path: out
+
+      - name: Publish the APK on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v1.0.${{ github.run_number }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" out/Reel-Limit.apk --clobber
+          else
+            gh release create "$TAG" out/Reel-Limit.apk \
+              --target "${{ github.sha }}" \
+              --title "Reel Limit 1.0.${{ github.run_number }}" \
+              --notes "Tap **Reel-Limit.apk** below to download it, then open the file on your phone to install." \
+              --latest
+          fi
+          echo "Download link: https://github.com/${{ github.repository }}/releases/latest/download/Reel-Limit.apk" >> "$GITHUB_STEP_SUMMARY"

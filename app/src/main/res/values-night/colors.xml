@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="accent">#A9ADFF</color>
+    <color name="problem">#F07070</color>
+    <color name="background">#1A1A19</color>
+    <color name="ink">#F0EFEC</color>
+    <color name="ink_secondary">#C3C2B7</color>
+    <color name="axis">#52514E</color>
+    <color name="series_instagram">#3987E5</color>
+    <color name="series_tiktok">#D95926</color>
+    <color name="meter_fill">#3987E5</color>
+    <color name="meter_track">#17324F</color>
+    <color name="meter_low">#E66767</color>
+</resources>

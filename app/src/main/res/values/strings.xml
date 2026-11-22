@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Reel Limit</string>
+    <string name="service_summary">Limits Reels and TikTok, leaves messages open</string>
+    <string name="service_description">Reel Limit looks at which screen of Instagram or TikTok is open, counts the time you spend on Reels and TikTok videos, and when today’s time is used up presses Messages, Inbox or Back for you. Messages are never blocked.\n\nIt doesn’t save any text from the screen and has no internet permission, so it can’t send anything anywhere.</string>
+</resources>
