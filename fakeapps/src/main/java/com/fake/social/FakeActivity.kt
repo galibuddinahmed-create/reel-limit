@@ -23,11 +23,22 @@ class FakeActivity : Activity() {
         super.onCreate(savedInstanceState)
         root = FrameLayout(this)
         setContentView(root)
-        show(intent.getStringExtra("screen") ?: if (instagram) "feed" else "home")
+        show(
+            savedInstanceState?.getString("screen")
+                ?: intent.getStringExtra("screen")
+                ?: if (instagram) "feed" else "home"
+        )
+    }
+
+    // Android redraws apps after a restart (navigation bar, theme): stay on the same screen.
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("screen", current)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         intent.getStringExtra("screen")?.let { show(it) }
     }
 

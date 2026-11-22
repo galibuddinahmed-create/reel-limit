@@ -324,6 +324,7 @@ def main():
     wait_booted()
     adb("shell", "am", "start", "-W", "-n", f"{IG}/com.fake.social.FakeActivity", "--es", "screen", "feed")
     check("blocker is back after a restart", wait_connected())
+    time.sleep(15)  # Android is still settling, and redraws apps, just after a restart
     after = used()
     check("time used survives a restart", abs(after - before) < 2000, f"({before} -> {after})")
     counts("still counting after a restart", IG, "reels", True)
