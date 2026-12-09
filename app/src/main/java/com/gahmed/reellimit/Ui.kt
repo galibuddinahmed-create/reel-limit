@@ -4,13 +4,23 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -22,6 +32,8 @@ import java.time.format.DateTimeFormatter
 inline fun <reified T : Any> Context.systemService(): T = getSystemService(T::class.java) as T
 
 fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+fun Context.dpf(value: Int): Float = value * resources.displayMetrics.density
 
 fun Context.toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
@@ -36,6 +48,28 @@ fun Context.installedVersion(packageName: String): String? = try {
     packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
 } catch (e: PackageManager.NameNotFoundException) {
     null
+}
+
+fun Context.roundedRect(
+    fillColor: Int,
+    radiusDp: Int,
+    strokeColor: Int? = null,
+    strokeWidthDp: Int = 1,
+): GradientDrawable = GradientDrawable().apply {
+    cornerRadius = dpf(radiusDp)
+    setColor(fillColor)
+    if (strokeColor != null) setStroke(dp(strokeWidthDp).coerceAtLeast(1), strokeColor)
+}
+
+fun Context.rippleRoundedRect(
+    fillColor: Int,
+    radiusDp: Int,
+    strokeColor: Int? = null,
+    strokeWidthDp: Int = 1,
+): Drawable {
+    val content = roundedRect(fillColor, radiusDp, strokeColor, strokeWidthDp)
+    val mask = roundedRect(Color.WHITE, radiusDp)
+    return RippleDrawable(ColorStateList.valueOf(getColor(R.color.ripple)), content, mask)
 }
 
 /**
@@ -75,14 +109,24 @@ abstract class ColumnActivity : Activity() {
     protected fun buildColumn() {
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(32))
+            setPadding(dp(16), dp(12), dp(16), dp(28))
         }
         val scroll = ScrollView(this).apply {
             clipToPadding = false
+            isVerticalScrollBarEnabled = false
             addView(column)
         }
         setContentView(scroll)
         scroll.padForSystemBars()
+        if (Build.VERSION.SDK_INT >= 30) {
+            val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+            val flags = if (night) 0 else WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(
+                flags,
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+            )
+        }
     }
 
     override fun onResume() {
@@ -98,8 +142,8 @@ abstract class ColumnActivity : Activity() {
 
     protected open fun refresh() {}
 
-    protected fun <T : View> place(view: T, topDp: Int = 0): T {
-        column.addView(
+    protected fun <T : View> place(view: T, topDp: Int = 0, parent: LinearLayout = column): T {
+        parent.addView(
             view,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = dp(topDp) },
@@ -107,46 +151,356 @@ abstract class ColumnActivity : Activity() {
         return view
     }
 
-    protected fun title(text: String): TextView = place(TextView(this).apply {
-        this.text = text
-        textSize = 24f
-        setTextColor(getColor(R.color.ink))
-        setTypeface(typeface, Typeface.BOLD)
-    })
+    protected fun mainHeader(titleText: String, onSettings: () -> Unit): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(6), 0, dp(4))
+        }
+        bar.addView(
+            TextView(this).apply {
+                text = titleText
+                textSize = 26f
+                setTextColor(getColor(R.color.ink))
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        bar.addView(
+            iconButton(R.drawable.ic_settings, "Settings", 44, onSettings),
+            LinearLayout.LayoutParams(dp(44), dp(44)),
+        )
+        return place(bar, 0)
+    }
 
-    protected fun section(text: String): TextView = place(TextView(this).apply {
-        this.text = text
-        textSize = 18f
-        setTextColor(getColor(R.color.ink))
-        setTypeface(typeface, Typeface.BOLD)
-    }, 28)
+    protected fun subHeader(titleText: String): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        bar.addView(
+            iconButton(R.drawable.ic_back, "Back", 40) { finish() },
+            LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) },
+        )
+        bar.addView(
+            TextView(this).apply {
+                text = titleText
+                textSize = 22f
+                setTextColor(getColor(R.color.ink))
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        return place(bar, 0)
+    }
 
-    protected fun body(text: String = "", topDp: Int = 6): TextView = place(TextView(this).apply {
-        this.text = text
-        textSize = 16f
-        setTextColor(getColor(R.color.ink))
-    }, topDp)
+    private fun iconButton(iconRes: Int, description: String, sizeDp: Int, onClick: () -> Unit): FrameLayout {
+        val icon = ImageView(this).apply {
+            setImageResource(iconRes)
+            setColorFilter(getColor(R.color.ink))
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+        return FrameLayout(this).apply {
+            contentDescription = description
+            isClickable = true
+            isFocusable = true
+            background = rippleRoundedRect(getColor(R.color.surface), 14, getColor(R.color.border))
+            addView(icon, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            setOnClickListener { onClick() }
+        }
+    }
 
-    protected fun note(text: String = "", topDp: Int = 4): TextView = place(TextView(this).apply {
-        this.text = text
-        textSize = 14f
-        setTextColor(getColor(R.color.ink_secondary))
-    }, topDp)
+    protected fun card(
+        topDp: Int = 12,
+        padH: Int = 18,
+        padV: Int = 18,
+        parent: LinearLayout = column,
+        build: LinearLayout.() -> Unit,
+    ): LinearLayout = tintedCard(R.color.surface, R.color.border, topDp, padH, padV, parent, build)
 
-    protected fun button(text: String, topDp: Int = 6, onClick: () -> Unit): Button = place(Button(this).apply {
-        this.text = text
-        isAllCaps = false
-        setOnClickListener { onClick() }
-    }, topDp)
+    protected fun tintedCard(
+        bgRes: Int,
+        strokeRes: Int,
+        topDp: Int = 12,
+        padH: Int = 18,
+        padV: Int = 18,
+        parent: LinearLayout = column,
+        build: LinearLayout.() -> Unit,
+    ): LinearLayout {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedRect(getColor(bgRes), 20, getColor(strokeRes))
+            setPadding(dp(padH), dp(padV), dp(padH), dp(padV))
+        }
+        place(container, topDp, parent)
+        container.build()
+        return container
+    }
 
-    protected fun switchRow(text: String, checked: Boolean, onChange: (Boolean) -> Unit): Switch =
-        place(Switch(this).apply {
+    protected fun cardTitle(text: String, topDp: Int = 0, parent: LinearLayout = column): TextView =
+        place(TextView(this).apply {
             this.text = text
+            textSize = 17f
+            setTextColor(getColor(R.color.ink))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }, topDp, parent)
+
+    protected fun bodyText(text: String = "", topDp: Int = 6, parent: LinearLayout = column): TextView =
+        place(TextView(this).apply {
+            this.text = text
+            textSize = 15f
+            setTextColor(getColor(R.color.ink))
+            setLineSpacing(0f, 1.25f)
+        }, topDp, parent)
+
+    protected fun captionText(text: String = "", topDp: Int = 4, parent: LinearLayout = column): TextView =
+        place(TextView(this).apply {
+            this.text = text
+            textSize = 13.5f
+            setTextColor(getColor(R.color.ink_secondary))
+            setLineSpacing(0f, 1.25f)
+        }, topDp, parent)
+
+    protected fun primaryButton(
+        text: String,
+        topDp: Int = 12,
+        parent: LinearLayout = column,
+        onClick: () -> Unit,
+    ): Button = styledButton(
+        label = text,
+        fillColor = getColor(R.color.accent_fill),
+        strokeColor = null,
+        textColor = getColor(R.color.on_accent),
+        bold = true,
+        topDp = topDp,
+        parent = parent,
+        onClick = onClick,
+    )
+
+    protected fun secondaryButton(
+        text: String,
+        topDp: Int = 10,
+        parent: LinearLayout = column,
+        onClick: () -> Unit,
+    ): Button = styledButton(
+        label = text,
+        fillColor = getColor(R.color.surface_subtle),
+        strokeColor = getColor(R.color.border),
+        textColor = getColor(R.color.ink),
+        bold = false,
+        topDp = topDp,
+        parent = parent,
+        onClick = onClick,
+    )
+
+    private fun styledButton(
+        label: String,
+        fillColor: Int,
+        strokeColor: Int?,
+        textColor: Int,
+        bold: Boolean,
+        topDp: Int,
+        parent: LinearLayout,
+        onClick: () -> Unit,
+    ): Button {
+        val btn = object : Button(this) {
+            override fun setEnabled(enabled: Boolean) {
+                super.setEnabled(enabled)
+                alpha = if (enabled) 1f else 0.42f
+            }
+        }.apply {
+            this.text = label
+            isAllCaps = false
+            textSize = 15f
+            setTextColor(textColor)
+            typeface = Typeface.create("sans-serif-medium", if (bold) Typeface.BOLD else Typeface.NORMAL)
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            stateListAnimator = null
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = rippleRoundedRect(fillColor, 14, strokeColor)
+            setOnClickListener { onClick() }
+        }
+        return place(btn, topDp, parent)
+    }
+
+    protected fun pillButton(text: String, onClick: () -> Unit): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 13f
+        setTextColor(getColor(R.color.accent))
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        background = rippleRoundedRect(getColor(R.color.accent_soft), 999)
+        setPadding(dp(12), dp(6), dp(12), dp(6))
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onClick() }
+    }
+
+    class NavRow(val view: LinearLayout, val subtitle: TextView)
+
+    protected fun navRow(
+        iconRes: Int,
+        title: String,
+        subtitle: String? = null,
+        parent: LinearLayout = column,
+        onClick: () -> Unit,
+    ): NavRow {
+        val iconBox = FrameLayout(this).apply {
+            background = roundedRect(getColor(R.color.accent_soft), 12)
+            addView(
+                ImageView(this@ColumnActivity).apply {
+                    setImageResource(iconRes)
+                    setColorFilter(getColor(R.color.accent))
+                },
+                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER),
+            )
+        }
+        val titleView = TextView(this).apply {
+            text = title
             textSize = 16f
-            minHeight = dp(52)
+            setTextColor(getColor(R.color.ink))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        val subtitleView = TextView(this).apply {
+            text = subtitle.orEmpty()
+            textSize = 13.5f
+            setTextColor(getColor(R.color.ink_secondary))
+            visibility = if (subtitle.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
+        val labels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(titleView)
+            addView(subtitleView, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(2) })
+        }
+        val chevron = ImageView(this).apply {
+            setImageResource(R.drawable.ic_chevron_right)
+            setColorFilter(getColor(R.color.ink_muted))
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            minimumHeight = dp(52)
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            background = rippleRoundedRect(Color.TRANSPARENT, 12)
+            addView(iconBox, LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(14) })
+            addView(labels, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(chevron, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(8) })
+            setOnClickListener { onClick() }
+        }
+        place(row, 0, parent)
+        return NavRow(row, subtitleView)
+    }
+
+    protected fun styledSwitch(
+        title: String,
+        subtitle: String? = null,
+        checked: Boolean,
+        parent: LinearLayout = column,
+        onChange: (Boolean) -> Unit,
+    ): Switch {
+        val titleView = TextView(this).apply {
+            text = title
+            textSize = 16f
+            setTextColor(getColor(R.color.ink))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        val labels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(titleView)
+            if (!subtitle.isNullOrEmpty()) {
+                addView(
+                    TextView(this@ColumnActivity).apply {
+                        text = subtitle
+                        textSize = 13.5f
+                        setTextColor(getColor(R.color.ink_secondary))
+                        setLineSpacing(0f, 1.2f)
+                    },
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(3) },
+                )
+            }
+        }
+        val checkedStates = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        val switch = Switch(this).apply {
             isChecked = checked
+            thumbTintList = ColorStateList(
+                checkedStates,
+                intArrayOf(getColor(R.color.on_accent), getColor(R.color.surface)),
+            )
+            trackTintList = ColorStateList(
+                checkedStates,
+                intArrayOf(getColor(R.color.accent_fill), getColor(R.color.border)),
+            )
             setOnCheckedChangeListener { _, value -> onChange(value) }
-        }, 6)
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(52)
+            setPadding(0, dp(4), 0, dp(4))
+            addView(labels, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(12)
+            })
+            addView(switch)
+            setOnClickListener { switch.toggle() }
+        }
+        place(row, 6, parent)
+        return switch
+    }
+
+    inner class StatusPill {
+        private val dot = View(this@ColumnActivity)
+        private val labelView = TextView(this@ColumnActivity).apply {
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        val view = LinearLayout(this@ColumnActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            addView(dot, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(7) })
+            addView(labelView)
+        }
+
+        private var lastText = ""
+        private var lastFg = 0
+        private var lastBg = 0
+
+        fun update(label: String, fgColorRes: Int, bgColorRes: Int) {
+            if (label == lastText && fgColorRes == lastFg && bgColorRes == lastBg) return
+            lastText = label
+            lastFg = fgColorRes
+            lastBg = bgColorRes
+            val fg = getColor(fgColorRes)
+            val bg = getColor(bgColorRes)
+            labelView.text = label
+            labelView.setTextColor(fg)
+            dot.background = roundedRect(fg, 999)
+            view.background = roundedRect(bg, 999)
+        }
+    }
+
+    protected fun statusPill(): StatusPill = StatusPill()
+
+    protected fun divider(parent: LinearLayout = column, marginV: Int = 12): View {
+        val line = View(this).apply { setBackgroundColor(getColor(R.color.border)) }
+        parent.addView(
+            line,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)).apply {
+                topMargin = dp(marginV)
+                bottomMargin = dp(marginV)
+            },
+        )
+        return line
+    }
 }
 
 fun TextView.showIf(message: String?) {

@@ -11,8 +11,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
 
@@ -20,7 +24,7 @@ import android.widget.TextView
 class SetupActivity : ColumnActivity() {
 
     private val refreshers = mutableListOf<() -> Unit>()
-    private var testViews = listOf<View>()
+    private lateinit var testCard: LinearLayout
     private lateinit var shortTest: Switch
     private lateinit var finishButton: Button
 
@@ -33,15 +37,24 @@ class SetupActivity : ColumnActivity() {
         super.onCreate(savedInstanceState)
         buildColumn()
 
-        title("Phone setup")
-        body("Do each step once, from the top. You can come back here any time from “Phone setup guide”.")
+        subHeader("Phone setup")
+        captionText(
+            "Do each step once, from the top. You can come back here any time from “Phone setup guide”.",
+            topDp = 6,
+        )
 
         var n = 1
-        step(n++, "Allow notifications", "Shows your time left, and warns you if the blocker stops.",
+        step(
+            n++,
+            "Allow notifications",
+            "Keeps the blocker running quietly in the background, and warns you if it stops.",
             { Notifier.notificationsAllowed(this) },
-            "Allow notifications" to { requestNotifications() })
+            "Allow notifications" to { requestNotifications() },
+        )
 
-        step(n++, "Switch on Accessibility",
+        step(
+            n++,
+            "Switch on Accessibility",
             "This is how Reel Limit tells Reels from messages.\n\n" +
                 "Tap “Switch on”, then open “Downloaded apps” (or “Installed services”), tap “Reel Limit”, switch " +
                 "it on and confirm. Xiaomi makes you wait 10 seconds before you can confirm.\n\n" +
@@ -49,59 +62,82 @@ class SetupActivity : ColumnActivity() {
                 "“Allow restricted settings”, then try again. The ⋮ choice only appears after you've seen that message.",
             { GuardService.accessGranted(this) && GuardService.connected },
             "Switch on" to { explainThenOpenAccessibility() },
-            "Open App info" to { openAppDetails() })
+            "Open App info" to { openAppDetails() },
+        )
 
-        step(n++, "Turn off battery optimisation", "Tap the button, then choose “Allow”.",
+        step(
+            n++,
+            "Turn off battery optimisation",
+            "Tap the button, then choose “Allow”.",
             { ignoringBatteryOptimizations() },
-            "Turn off optimisation" to { requestBatteryExemption() })
+            "Turn off optimisation" to { requestBatteryExemption() },
+        )
 
         if (isXiaomi) {
-            step(n++, "Turn on Autostart",
+            step(
+                n++,
+                "Turn on Autostart",
                 "Switch on Reel Limit. Without it, Xiaomi can leave the blocker off after a restart.",
                 null,
-                "Open Autostart" to { openXiaomiAutostart() })
-            step(n++, "Battery saver: No restrictions",
+                "Open Autostart" to { openXiaomiAutostart() },
+            )
+            step(
+                n++,
+                "Battery saver: No restrictions",
                 "On the App info screen tap “Battery saver” (or “Battery”) and choose “No restrictions”.",
                 null,
-                "Open App info" to { openAppDetails() })
-            step(n++, "Lock Reel Limit in Recents",
-                "Open your recent apps, press and hold the Reel Limit card (or swipe it down) and tap the lock 🔒.",
-                null)
+                "Open App info" to { openAppDetails() },
+            )
+            step(
+                n++,
+                "Lock Reel Limit in Recents",
+                "Open your recent apps, press and hold the Reel Limit card (or swipe it down) and tap the lock icon.",
+                null,
+            )
         }
 
-        step(n++, "Check your banking apps",
+        step(
+            n++,
+            "Check your banking apps",
             "Some banking apps refuse to open while a downloaded app has Accessibility switched on. Open yours now. " +
                 "If one refuses, you'll have to choose between it and Reel Limit.",
-            null)
+            null,
+        )
 
         val lite = LITE_APPS.filter { installedVersion(it.first) != null }.joinToString(" and ") { it.second }
         if (lite.isNotEmpty()) {
-            step(n++, "Remove $lite",
+            step(
+                n++,
+                "Remove $lite",
                 "Reel Limit can't watch the Lite apps, so they'd be a way round your limit.",
-                null)
+                null,
+            )
         }
 
-        val testTitle = section("$n. Test it")
-        val testText = note(
-            "Switch on the 1-minute test, then:\n" +
-                "• watch Reels: a countdown shows, and after a minute you land in your messages\n" +
-                "• open TikTok: you land in your Inbox\n" +
-                "• open a chat in both: nothing is blocked\n" +
-                "• play a video a friend sent: it plays, and swiping on sends you back\n\n" +
-                "This test mode works today only, until you tap Finish. After that, a higher limit always waits " +
-                "until tomorrow."
-        )
-        shortTest = switchRow("1-minute test limit", Store.status().limits.shortTest) { on ->
-            Store.change { state, _ -> LimitPolicy.setShortTest(state, on) }
-            WatchService.refresh(this)
+        testCard = card(topDp = 12) {
+            cardTitle("$n. Test it", parent = this)
+            captionText(
+                "Switch on the 1-minute test, then:\n" +
+                    "• watch Reels: a countdown shows, and after a minute you land in your messages\n" +
+                    "• open TikTok: you land in your Inbox\n" +
+                    "• open a chat in both: nothing is blocked\n" +
+                    "• play a video a friend sent: it plays, and swiping on sends you back\n\n" +
+                    "This test mode works today only, until you tap Finish. After that, a higher limit always waits " +
+                    "until tomorrow.",
+                topDp = 6,
+                parent = this,
+            )
+            shortTest = styledSwitch("1-minute test limit", null, Store.status().limits.shortTest, this) { on ->
+                Store.change { state, _ -> LimitPolicy.setShortTest(state, on) }
+                WatchService.refresh(this@SetupActivity)
+            }
+            secondaryButton("Reset the test timer", topDp = 10, parent = this) {
+                Store.resetDuringSetup()
+                WatchService.refresh(this@SetupActivity)
+                toast("Timer reset.")
+            }
         }
-        val reset = button("Reset the test timer") {
-            Store.resetDuringSetup()
-            WatchService.refresh(this)
-            toast("Timer reset.")
-        }
-        finishButton = button("Finish setup", 16) { confirmFinish() }
-        testViews = listOf(testTitle, testText, shortTest, reset)
+        finishButton = primaryButton("Finish setup", topDp = 16) { confirmFinish() }
 
         // Android 13+: ask for notification permission straight away the first time.
         if (Build.VERSION.SDK_INT >= 33 && !Store.notificationPermissionAsked &&
@@ -120,7 +156,7 @@ class SetupActivity : ColumnActivity() {
     override fun refresh() {
         refreshers.forEach { it() }
         val done = Store.status().limits.setupDone
-        testViews.forEach { it.visibility = if (done) View.GONE else View.VISIBLE }
+        testCard.visibility = if (done) View.GONE else View.VISIBLE
         finishButton.text = if (done) "Done" else "Finish setup"
     }
 
@@ -151,7 +187,7 @@ class SetupActivity : ColumnActivity() {
 
     private fun explainThenOpenAccessibility() {
         if (GuardService.accessGranted(this) && GuardService.connected) {
-            toast("Already on ✓")
+            toast("Already on")
             return
         }
         AlertDialog.Builder(this)
@@ -179,19 +215,105 @@ class SetupActivity : ColumnActivity() {
         isDone: (() -> Boolean)?,
         vararg buttons: Pair<String, () -> Unit>,
     ) {
-        val titleView: TextView = section("").apply { setTypeface(typeface, Typeface.BOLD) }
-        note(text)
-        for ((label, action) in buttons) button(label) { action() }
-        val refresh: () -> Unit = {
-            val mark = when (isDone?.invoke()) {
-                true -> "✅ "
-                false -> "⬜ "
-                null -> ""
+        lateinit var badge: FrameLayout
+        lateinit var badgeNumber: TextView
+        lateinit var badgeCheck: ImageView
+        var badgePill: StatusPill? = null
+        var firstButton: Button? = null
+
+        card(topDp = 12) {
+            val header = LinearLayout(this@SetupActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
             }
-            titleView.text = "$mark$number. $title"
+            badgeNumber = TextView(this@SetupActivity).apply {
+                this.text = number.toString()
+                textSize = 13f
+                gravity = Gravity.CENTER
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            }
+            badgeCheck = ImageView(this@SetupActivity).apply {
+                setImageResource(R.drawable.ic_check)
+                setColorFilter(getColor(R.color.on_accent))
+                visibility = View.GONE
+            }
+            badge = FrameLayout(this@SetupActivity).apply {
+                addView(badgeNumber, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ))
+                addView(badgeCheck, FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER))
+            }
+            header.addView(badge, LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(12) })
+            header.addView(
+                TextView(this@SetupActivity).apply {
+                    this.text = title
+                    textSize = 16f
+                    setTextColor(getColor(R.color.ink))
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) },
+            )
+            if (isDone != null) {
+                badgePill = statusPill()
+                header.addView(badgePill!!.view)
+            }
+            place(header, 0, parent = this)
+
+            captionText(text, topDp = 10, parent = this)
+
+            buttons.forEachIndexed { index, (label, action) ->
+                val btn = if (index == 0) {
+                    primaryButton(label, topDp = 12, parent = this) { action() }.also { firstButton = it }
+                } else {
+                    secondaryButton(label, topDp = 8, parent = this) { action() }
+                }
+                btn.tag = label
+            }
         }
-        refresh()
-        refreshers += refresh
+
+        var lastState: Boolean? = null
+        var initialized = false
+        val updateState: () -> Unit = {
+            val done = isDone?.invoke()
+            if (!initialized || done != lastState) {
+                initialized = true
+                lastState = done
+                when (done) {
+                    true -> {
+                        badge.background = roundedRect(getColor(R.color.ok), 999)
+                        badgeNumber.visibility = View.GONE
+                        badgeCheck.visibility = View.VISIBLE
+                        badgePill?.update("Done", R.color.ok, R.color.ok_soft)
+                        firstButton?.apply {
+                            setTextColor(getColor(R.color.ink))
+                            background = rippleRoundedRect(
+                                getColor(R.color.surface_subtle), 14, getColor(R.color.border),
+                            )
+                        }
+                    }
+                    false -> {
+                        badge.background = roundedRect(getColor(R.color.accent_soft), 999)
+                        badgeNumber.visibility = View.VISIBLE
+                        badgeNumber.setTextColor(getColor(R.color.accent))
+                        badgeCheck.visibility = View.GONE
+                        badgePill?.update("To do", R.color.warn, R.color.warn_soft)
+                        firstButton?.apply {
+                            setTextColor(getColor(R.color.on_accent))
+                            background = rippleRoundedRect(getColor(R.color.accent_fill), 14)
+                        }
+                    }
+                    null -> {
+                        badge.background = roundedRect(getColor(R.color.surface_subtle), 999)
+                        badgeNumber.visibility = View.VISIBLE
+                        badgeNumber.setTextColor(getColor(R.color.ink_secondary))
+                        badgeCheck.visibility = View.GONE
+                    }
+                }
+            }
+        }
+        updateState()
+        refreshers += updateState
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -202,7 +324,7 @@ class SetupActivity : ColumnActivity() {
 
     private fun requestNotifications() {
         if (Notifier.notificationsAllowed(this)) {
-            toast("Already allowed ✓")
+            toast("Already allowed")
             return
         }
         tryStart(
@@ -215,7 +337,7 @@ class SetupActivity : ColumnActivity() {
 
     private fun requestBatteryExemption() {
         if (ignoringBatteryOptimizations()) {
-            toast("Already done ✓")
+            toast("Already done")
             return
         }
         val ask = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))

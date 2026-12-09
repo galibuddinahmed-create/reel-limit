@@ -1,6 +1,8 @@
 package com.gahmed.reellimit
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,22 +16,55 @@ class HealthTest {
     @Test fun `all fine shows minutes left, rounded up`() {
         val r = Health.evaluate(fine)
         assertEquals(Health.Level.OK, r.level)
-        assertEquals("⏳ 18 min left today", r.title)
+        assertEquals("Active", r.badge)
+        assertEquals("18 min left today", r.title)
+        assertEquals("18 min left", r.notificationTitle)
+        assertNull(r.notificationText)
     }
 
-    @Test fun `used up`() = assertEquals("⛔ Video time used up", Health.evaluate(fine.copy(remainingMs = 0)).title)
+    @Test fun `test mode shows concise badge and notification`() {
+        val r = Health.evaluate(fine.copy(setupDone = false, remainingMs = 60_000L))
+        assertEquals("Test mode", r.badge)
+        assertEquals("Test mode · 1 min left", r.notificationTitle)
+        assertNull(r.notificationText)
+    }
 
-    @Test fun `paused`() = assertEquals("⏸ Paused for today", Health.evaluate(fine.copy(paused = true)).title)
+    @Test fun `used up`() {
+        val r = Health.evaluate(fine.copy(remainingMs = 0))
+        assertEquals("Limit reached", r.badge)
+        assertEquals("Video time used up", r.title)
+        assertEquals("Limit reached", r.notificationTitle)
+        assertNull(r.notificationText)
+    }
+
+    @Test fun `paused`() {
+        val r = Health.evaluate(fine.copy(paused = true))
+        assertEquals("Paused today", r.badge)
+        assertEquals("Paused for today", r.title)
+        assertEquals("Paused today", r.notificationTitle)
+        assertNull(r.notificationText)
+    }
 
     @Test fun `switched off or stopped is shown as bad`() {
-        assertEquals(Health.Level.BAD, Health.evaluate(fine.copy(granted = false)).level)
-        assertEquals(Health.Level.BAD, Health.evaluate(fine.copy(connected = false)).level)
+        val off = Health.evaluate(fine.copy(granted = false))
+        assertEquals(Health.Level.BAD, off.level)
+        assertEquals("Blocker off", off.badge)
+        assertEquals("Blocker is off", off.notificationTitle)
+        assertNotNull(off.notificationText)
+
+        val stopped = Health.evaluate(fine.copy(connected = false))
+        assertEquals(Health.Level.BAD, stopped.level)
+        assertEquals("Blocker stopped", stopped.badge)
+        assertEquals("Blocker stopped", stopped.notificationTitle)
+        assertNotNull(stopped.notificationText)
     }
 
     @Test fun `possibly broken detection is a warning`() {
         val r = Health.evaluate(fine.copy(brokenApps = listOf("TikTok")))
         assertEquals(Health.Level.WARN, r.level)
         assertTrue(r.text.contains("TikTok"))
+        assertEquals("Check detection (TikTok)", r.notificationTitle)
+        assertNotNull(r.notificationText)
     }
 
     @Test fun `countdown rounds up`() {

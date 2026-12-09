@@ -9,7 +9,8 @@ import android.content.Intent
 
 object Notifier {
 
-    private const val CHANNEL_STATUS = "status"
+    private const val CHANNEL_STATUS_LEGACY = "status"
+    private const val CHANNEL_STATUS = "status_quiet"
     private const val CHANNEL_PROBLEMS = "problems"
 
     const val ID_STATUS = 1
@@ -19,10 +20,13 @@ object Notifier {
 
     fun ensureChannels(context: Context) {
         val nm = manager(context)
+        // Android ignores importance downgrades on existing channels, so replace the legacy channel.
+        nm.deleteNotificationChannel(CHANNEL_STATUS_LEGACY)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_STATUS, "Time left", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "The small permanent notification with today's time left"
+            NotificationChannel(CHANNEL_STATUS, "Quiet status", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "Quiet entry at the bottom of the shade that keeps the blocker running"
                 setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
             }
         )
         nm.createNotificationChannel(
@@ -41,18 +45,18 @@ object Notifier {
 
     fun status(context: Context): Notification {
         val report = Health.report(context)
-        return Notification.Builder(context, CHANNEL_STATUS)
+        val builder = Notification.Builder(context, CHANNEL_STATUS)
             .setSmallIcon(R.drawable.ic_stat_timer)
             .setColor(context.getColor(if (report.level == Health.Level.BAD) R.color.problem else R.color.brand))
-            .setContentTitle(report.title)
-            .setContentText(report.text)
-            .setStyle(Notification.BigTextStyle().bigText(report.text))
+            .setContentTitle(report.notificationTitle)
             .setShowWhen(false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setContentIntent(openAppIntent(context))
-            .build()
+        report.notificationText?.let { builder.setContentText(it) }
+        return builder.build()
     }
 
     /** One notification at a time; repeating the same problem doesn't beep again. */
