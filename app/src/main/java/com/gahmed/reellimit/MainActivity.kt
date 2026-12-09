@@ -209,7 +209,6 @@ class MainActivity : ColumnActivity() {
             !status.limits.setupDone -> pill.update(report.badge, R.color.warn, R.color.warn_soft)
             status.paused -> pill.update(report.badge, R.color.ink_secondary, R.color.surface_subtle)
             status.remainingMs <= 0 -> pill.update(report.badge, R.color.problem, R.color.problem_soft)
-            report.level == Health.Level.WARN -> pill.update(report.badge, R.color.warn, R.color.warn_soft)
             else -> pill.update(report.badge, R.color.ok, R.color.ok_soft)
         }
 

@@ -123,6 +123,10 @@ object Store {
         get() = sp.getBoolean(K_ASKED, false)
         set(value) = sp.edit().putBoolean(K_ASKED, value).apply()
 
+    var foregroundKeepAlive: Boolean
+        get() = sp.getBoolean(K_KEEP_ALIVE, false)
+        set(value) = sp.edit().putBoolean(K_KEEP_ALIVE, value).apply()
+
     // --- Has an Instagram or TikTok update broken detection? -----------------------------
 
     @Synchronized
@@ -205,6 +209,7 @@ object Store {
     private const val K_COUNTDOWN = "countdown"
     private const val K_MISSED = "missed_checks"
     private const val K_ASKED = "notifications_asked"
+    private const val K_KEEP_ALIVE = "foreground_keep_alive"
     private const val K_GOOD_VERSION = "good_version_"
     private const val K_STALE = "stale_"
 }

@@ -19,7 +19,11 @@ class GuardService : AccessibilityService() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            engine?.poke()
+            if (intent.action == Intent.ACTION_TIME_TICK) {
+                WatchService.refresh(context)
+            } else {
+                engine?.poke()
+            }
         }
     }
 
@@ -31,6 +35,7 @@ class GuardService : AccessibilityService() {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_TIME_TICK)
             }
             registerReceiver(screenReceiver, filter) // system broadcasts only
         }

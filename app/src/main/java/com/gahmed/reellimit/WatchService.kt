@@ -10,8 +10,8 @@ import android.os.IBinder
 import android.os.Looper
 
 /**
- * The permanent "18 min left today" notification. Running as a foreground service also stops
- * Xiaomi's battery saver freezing the blocker.
+ * Keeps the quiet "18 min left" status notification updated, and optionally runs as a foreground
+ * service so Xiaomi's battery saver doesn't freeze the blocker.
  */
 class WatchService : Service() {
 
@@ -50,27 +50,41 @@ class WatchService : Service() {
         private var running: WatchService? = null
         private val main = Handler(Looper.getMainLooper())
 
-        /** Starts the notification once the blocker has been set up, or redraws it. */
+        /** Starts or updates the status notification once the blocker has been set up. */
         fun update(context: Context) {
-            if (running != null) {
-                refresh(context)
+            val app = context.applicationContext
+            if (!GuardService.accessGranted(app) && !Store.status().limits.setupDone) {
+                running?.stopSelf()
+                Notifier.clearStatus(app)
                 return
             }
-            if (!GuardService.accessGranted(context) && !Store.status().limits.setupDone) return
+            if (!Store.foregroundKeepAlive) {
+                running?.let {
+                    it.stopForeground(STOP_FOREGROUND_DETACH)
+                    it.stopSelf()
+                }
+                main.post { Notifier.postStatus(app) }
+                return
+            }
+            if (running != null) {
+                refresh(app)
+                return
+            }
             try {
-                context.startForegroundService(Intent(context, WatchService::class.java))
+                app.startForegroundService(Intent(app, WatchService::class.java))
             } catch (e: Exception) {
                 // Not allowed from the background right now; the watchdog tries again later.
             }
         }
 
         fun refresh(context: Context) {
+            val app = context.applicationContext
             main.post {
-                val service = running ?: return@post
-                try {
-                    Notifier.manager(service).notify(Notifier.ID_STATUS, Notifier.status(service))
-                } catch (e: Exception) {
-                    // The next minute's tick tries again.
+                val service = running
+                if (service != null) {
+                    Notifier.postStatus(service)
+                } else if (!Store.foregroundKeepAlive && (GuardService.accessGranted(app) || Store.status().limits.setupDone)) {
+                    Notifier.postStatus(app)
                 }
             }
         }

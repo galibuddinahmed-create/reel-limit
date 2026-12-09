@@ -94,6 +94,16 @@ class SettingsActivity : ColumnActivity() {
                 checked = Store.showCountdown,
                 parent = this,
             ) { Store.showCountdown = it }
+            divider(this, marginV = 8)
+            styledSwitch(
+                title = "Extra Xiaomi keep-alive",
+                subtitle = "Shows a small icon in the top bar so Xiaomi won't freeze the blocker",
+                checked = Store.foregroundKeepAlive,
+                parent = this,
+            ) {
+                Store.foregroundKeepAlive = it
+                WatchService.update(this@SettingsActivity)
+            }
         }
 
         card(topDp = 12, padH = 16, padV = 14) {

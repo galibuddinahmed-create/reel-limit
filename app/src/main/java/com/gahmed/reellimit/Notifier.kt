@@ -59,6 +59,16 @@ object Notifier {
         return builder.build()
     }
 
+    fun postStatus(context: Context) {
+        try {
+            manager(context).notify(ID_STATUS, status(context))
+        } catch (_: Exception) {
+            // The next minute's tick tries again.
+        }
+    }
+
+    fun clearStatus(context: Context) = manager(context).cancel(ID_STATUS)
+
     /** One notification at a time; repeating the same problem doesn't beep again. */
     fun postProblem(context: Context, title: String, text: String) {
         val notification = Notification.Builder(context, CHANNEL_PROBLEMS)
