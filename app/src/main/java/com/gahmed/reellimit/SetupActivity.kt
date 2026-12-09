@@ -234,7 +234,7 @@ class SetupActivity : ColumnActivity() {
             }
             badgeCheck = ImageView(this@SetupActivity).apply {
                 setImageResource(R.drawable.ic_check)
-                setColorFilter(getColor(R.color.on_accent))
+                setColorFilter(getColor(R.color.background))
                 visibility = View.GONE
             }
             badge = FrameLayout(this@SetupActivity).apply {

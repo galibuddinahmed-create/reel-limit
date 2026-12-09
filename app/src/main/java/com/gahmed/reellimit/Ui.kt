@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -119,12 +118,10 @@ abstract class ColumnActivity : Activity() {
         setContentView(scroll)
         scroll.padForSystemBars()
         if (Build.VERSION.SDK_INT >= 30) {
-            val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
-            val flags = if (night) 0 else WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             window.insetsController?.setSystemBarsAppearance(
-                flags,
-                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                0,
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
             )
         }
     }
@@ -433,11 +430,11 @@ abstract class ColumnActivity : Activity() {
             isChecked = checked
             thumbTintList = ColorStateList(
                 checkedStates,
-                intArrayOf(getColor(R.color.on_accent), getColor(R.color.surface)),
+                intArrayOf(getColor(R.color.on_accent), getColor(R.color.switch_thumb_off)),
             )
             trackTintList = ColorStateList(
                 checkedStates,
-                intArrayOf(getColor(R.color.accent_fill), getColor(R.color.border)),
+                intArrayOf(getColor(R.color.accent_fill), getColor(R.color.switch_track_off)),
             )
             setOnCheckedChangeListener { _, value -> onChange(value) }
         }
